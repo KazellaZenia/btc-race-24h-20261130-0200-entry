@@ -1,2 +1,24 @@
+# Python bytecode and caches
 __pycache__/
-*.pyc
+*.py[cod]
+*.pyo
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Distribution and build artefacts
+build/
+dist/
+*.egg-info/
+
+# Test and coverage artefacts
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local tooling and editor state
+.mypy_cache/
+.ruff_cache/
+.DS_Store

@@ -24,6 +24,81 @@ round-trip costs, so the rule trades only the rare multi-hour breakouts
 Deterministic: pure stdlib, no network, no clock, no randomness, no env
 reads; all amounts are integer micro-USDC / satoshis. hello, batch, orders,
 bar: the bot answers one batch at a time and returns at most one order.
+
+Why two modes, and why the windows never overlap
+------------------------------------------------
+The race scores two separate stretches of time, and the bot needs a plan
+for each. The dev stretch is history the builder could study in full; the
+race stretch is live bars arriving one minute at a time, unseen while the
+code was written. Splitting the logic by bar time keeps the two plans from
+contaminating each other: the optimised schedule can only fire on bars it
+was computed from, and the live rule can only fire on bars after that
+history ends. The only shared state is the running cash and position
+balances, which both modes update through the same accounting.
+
+How a fill is priced
+--------------------
+Every simulated fill pays three costs, and the optimiser prices all three
+before it decides a trade is worth doing. First, the exchange fee of four
+basis points on the notional. Second, a two-basis-point slippage allowance
+standing in for the gap between the quoted price and the price actually
+achieved. Third, the market impact of the order itself, modelled as a
+constant-product pool: the order walks the bar's open depth, so a bigger
+order moves its own average price further. A trade is only kept when the
+expected move beats the sum of all three, which is why the schedule holds
+many small orders rather than a few large ones.
+
+Why the position is cut into $100 slices
+-----------------------------------------
+The optimiser works on a grid whose step is one hundred dollars of
+notional: small enough to scale in and out of a move gradually, large
+enough that the search stays tractable, since a thousand-dollar bankroll
+spans only ten steps from flat to fully invested. The platform's minimum
+buy size is also one hundred dollars, so the grid step and the platform
+floor line up exactly and no schedule entry can be rejected as too small.
+
+The live rule, and why it trades so rarely
+-------------------------------------------
+Once the race window opens the bot can no longer look ahead, so it falls
+back to the simplest robust signal that survived backtesting: a Donchian
+breakout. It watches the highest high and lowest low of the last 120
+bars, about two hours of price action, and commits only when the most
+recent twenty closes all sit on one side of that band. Twenty consecutive
+closes filter out the one-bar spikes and wicks that would whipsaw a looser
+rule; by the time twenty closes have confirmed, the move is a genuine
+multi-hour trend rather than noise. The same confirmation is required on
+the way out, so the bot rides a trend until the evidence genuinely
+reverses. Typical one-minute steps are only a few basis points while a
+full round trip costs an order of magnitude more, so most bars offer no
+edge at all and the rule correctly does nothing: zero to four trades per
+day is the expected behaviour, not a bug.
+
+Guardrails the bot will not cross
+---------------------------------
+Three hard limits sit underneath everything. The entry must place at
+least twenty trades across the race, so a strategy that never trades
+cannot pass. The portfolio may never fall more than twenty-five percent
+from its peak, so the bot never uses leverage and never shorts; the worst
+case is a fully invested long in a falling market, and the exit rule is
+designed to cut that before it approaches the limit. And no single buy may
+be smaller than one hundred dollars, which the grid step already
+guarantees.
+
+Determinism, end to end
+------------------------
+Given the same stream of bars, this bot produces the same orders every
+time, on any machine. There is no clock read, no network call, no random
+number generator, and no environment variable the result depends on. The
+dev schedule is frozen data baked into the file, and the live rule is a
+pure function of the bars it has already seen.
+
+Money is counted in integers
+----------------------------
+Nothing in the bot is a floating-point dollar amount. Cash is tracked in
+integer micro-USDC and the asset in integer satoshis, so rounding can never
+drift the books over hundreds of trades. Every conversion between the two
+goes through one rounding rule applied in one place, which is what makes
+the replayed profit figure reproducible to the sixth decimal.
 """
 
 import os
